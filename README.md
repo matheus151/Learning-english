@@ -9,8 +9,8 @@ Abra em https://matheus151.github.io/Learning-english/ e, no Safari, toque em **
 - **Ouvir** qualquer frase, ou o card inteiro, com as vozes nativas do iPhone.
 - **Traduzir** qualquer frase em inglês, o card inteiro, ou ligar "mostrar todas as traduções".
 - **Negrito ao deslizar**: passe o dedo sobre uma ou mais palavras para destacar (deslize de novo para tirar).
-- **Contexto**: toque numa palavra (ou expressão em negrito) para ver o tipo (phrasal verb, adjetivo…), o significado naquela frase, pelo menos 5 equivalentes do dia a dia (um embaixo do outro, com significado e se é mais usual, coloquial…) e outras frases com o termo em outros contextos de uso; dá para salvar em **Termos**.
-- **Sinônimos no card**: lista com 3 sinônimos do dia a dia (com significado e se é mais usual, coloquial…), botão **+ Sinônimo** para adicionar, apagar ou pedir mais um à IA, e **≈** para ocultar.
+- **Contexto**: toque numa palavra (ou expressão em negrito) para ver o tipo (phrasal verb, adjetivo…), o significado naquela frase, 3 equivalentes fiéis (um embaixo do outro, com o registro — gíria, informal, casual, neutro ou formal — e o significado) e outras frases com o termo em outros contextos de uso; dá para salvar em **Termos**.
+- **Sinônimos no card**: os mesmos 3 equivalentes fiéis, no mesmo formato em todos os cards (termo, registro e significado), botão **+ Sinônimo** para adicionar, apagar ou pedir mais um à IA, e **≈** para ocultar.
 - **Contexto de uso**: ao traduzir a frase principal, aparece em que situações o termo costuma ser usado.
 - **Criar exemplos**: cada toque cria 3 frases com o termo original e, abaixo de cada uma, frases com os sinônimos em situações parecidas; a setinha recolhe.
 - **Vocabulário**: dicas por campo (família, casa, comida… e campos seus), cada uma aplicada a uma frase, com "Mais exemplos".

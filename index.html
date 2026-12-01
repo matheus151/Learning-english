@@ -510,6 +510,52 @@ if (db.simsV4 !== 1) {
   });
   db.simsV4 = 1;
 }
+// ===== ESQUEMA ÚNICO DOS EQUIVALENTES (v5) =====
+// Todo card mostra o MESMO formato: 3 equivalentes fiéis, cada um com
+//   term = o termo em inglês · reg = gíria/informal/casual/neutro/formal · note = significado curto (pt-BR)
+// Antes havia dois formatos misturados: os da busca automática (note = significado,
+// reg = registro) e os que vinham da aba de contexto (note = registro, meaning =
+// significado, sem reg) — por isso uns cards mostravam "mais usual" no lugar do
+// significado e outros traziam 5 ou 6 termos.
+const SIMS_N = 3, SIMS_V = 5;
+const REGISTROS = ['gíria', 'informal', 'casual', 'neutro', 'formal'];
+const semAcento = v => String(v || '').toLowerCase().trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function regNome(v) {
+  const t = semAcento(v);
+  if (!t) return '';
+  const exato = REGISTROS.find(r => semAcento(r) === t);
+  if (exato) return exato;
+  // Rótulos livres que a aba de contexto usava antes
+  if (/giria|slang/.test(t)) return 'gíria';
+  if (/coloquial|informal/.test(t)) return 'informal';
+  if (/casual/.test(t)) return 'casual';
+  if (/formal/.test(t)) return 'formal';
+  if (/neutr|usual|comum|padrao|geral/.test(t)) return 'neutro';
+  return '';
+}
+// Qualquer formato antigo -> {term, reg, note}
+function simItem(x) {
+  if (!x || !x.term) return null;
+  const term = plain(x.term);
+  if (x.meaning !== undefined || x.register !== undefined) {
+    // formato da aba de contexto: note/register = registro, meaning = significado
+    return { term, reg: regNome(x.reg) || regNome(x.register) || regNome(x.note), note: plain(x.meaning || '') };
+  }
+  const regDoNote = !x.reg && regNome(x.note) ? regNome(x.note) : '';
+  return { term, reg: regNome(x.reg) || regDoNote, note: regDoNote ? '' : plain(x.note || '') };
+}
+const simLista = list => (Array.isArray(list) ? list : []).map(simItem).filter(Boolean);
+// Card no esquema atual: já refeito pela regra nova e com significado + registro em todos
+const simsOk = (c, list) => c.simsV === SIMS_V && list.length > 0 && list.every(x => x.note && x.reg);
+if (db.simsV5 !== 1) {
+  db.cards.forEach(c => {
+    Object.values(c.sims || {}).forEach(e => { if (e && e.list) e.list = simLista(e.list); });
+    // Todos passam pela regra nova (3 fiéis); a lista antiga fica à vista até a nova chegar
+    delete c.simsV; delete c.autoDone; delete c.simTried;
+  });
+  (db.terms || []).forEach(t => { if (t.similar) t.similar = simLista(t.similar); });
+  db.simsV5 = 1;
+}
 if (db.exV !== 4) {
   if (LS.raw('englishPro2_beforeV4') == null) LS.setRaw('englishPro2_beforeV4', JSON.stringify(db.cards.map(c => ({ id: c.id, ex: c.ex, sims: c.sims }))));
   db.cards.forEach(c => { c.ex = c.ex.filter(x => !x.ai && !(x.gen && x.alt)); ['sims', 'simKey', 'simTried', 'autoDone'].forEach(k => delete c[k]); });
@@ -942,8 +988,9 @@ function needAI() {
 }
 const STYLE = `The learner is a Brazilian adult focused on EVERYDAY, natural, spoken American English: the way people really talk at home, at work, with friends, shopping, texting, travelling. Prefer common, useful words and natural contractions. Avoid formal, literary or rare vocabulary. Portuguese translations must be natural Brazilian Portuguese (pt-BR), not literal, and when the English sentence has a term in **double asterisks**, wrap its translation in **double asterisks** too.`;
 
-const SYN_RULE = `Rules for every substitute/synonym:
-- Nearly the same meaning as the original term, and it must fit the original sentence in place of it.
+const SYN_RULE = `Rules for every substitute/synonym (give EXACTLY 3):
+- FAITHFUL: the same meaning and the same intensity/connotation as the original term IN THIS SENTENCE. Swapping it in must not change what is being said. Never a related-but-different idea (e.g. "annoyed" is not "furious", "look at" is not "watch", "big" is not "huge").
+- It must fit the original sentence in place of the original term.
 - SIMPLE, very frequent, casual English: the first thing a native would say to a friend, and words an intermediate learner already knows.
 - It may be several words; a simple expression beats a single difficult word. It does not need to match the original's grammar form or length.
 - Do NOT use sophisticated, formal, literary, technical or uncommon words, even if they are accurate dictionary synonyms. Before choosing a term, ask: would people commonly say this in a casual chat? If not, discard it.
@@ -977,15 +1024,15 @@ function readExamples(r, plan, term) {
 // Substitutos de cada termo do card: os mesmos valem para a aba de contexto e para "Novos exemplos"
 function rememberSims(c, terms, list) {
   c.sims = c.sims || {};
-  const entry = { term: terms[terms.length - 1], list: list.slice(0, 6) };
+  const entry = { term: terms[terms.length - 1], list: simLista(list).slice(0, SIMS_N) };
   terms.forEach(t => { c.sims[norm(t)] = entry; });
   c.simKey = norm(entry.term);
 }
 function cardKey(c) {
   const bold = boldTerms(c.main.en), sims = c.sims || {};
-  for (const k of [c.simKey, ...bold.map(norm)]) if (k && sims[k]) return { term: sims[k].term, list: sims[k].list };
+  for (const k of [c.simKey, ...bold.map(norm)]) if (k && sims[k]) return { term: sims[k].term, list: simLista(sims[k].list) };
   const saved = db.terms.find(t => (t.similar || []).length && bold.some(b => norm(b) === norm(t.term)));
-  if (saved) return { term: saved.term, list: saved.similar };
+  if (saved) return { term: saved.term, list: simLista(saved.similar) };
   return { term: bold.length === 1 ? bold[0] : '', hint: bold, list: [] };
 }
 function promptContext(term, sentence, via, plan) {
@@ -995,7 +1042,7 @@ ${via && sentence ? `Explain the English term "${term}" as an everyday alternati
   : sentence ? `Explain the English term "${term}" exactly as it is used in this sentence: "${plain(sentence)}". The base sentence is this sentence.`
   : `Explain the English term "${term}". The base sentence is one short everyday sentence you write using it.`}
 Be direct and objective, no filler.
-${plan.length >= 5 ? `Similar terms: use exactly these, in this order: ${JSON.stringify(plan)}.` : `Similar terms: give at least 5 (up to 6) English terms or expressions that fit perfectly in the base sentence with nearly the same meaning, simplest and most commonly spoken first, in base form.\n${SYN_RULE}`}
+${plan.length >= SIMS_N ? `Similar terms: use exactly these, in this order: ${JSON.stringify(plan.slice(0, SIMS_N))}.` : `Similar terms: give EXACTLY 3 English terms or expressions that fit perfectly in the base sentence with the same meaning, simplest and most commonly spoken first, in base form.\n${SYN_RULE}`}
 Return ONLY JSON:
 {"term":"the term as a dictionary entry (keep phrasal verbs/idioms whole)",
 "kind":"short label in Portuguese for what it is, e.g. phrasal verb, expressão idiomática, gíria, verbo, substantivo, adjetivo, advérbio, collocation",
@@ -1003,7 +1050,7 @@ Return ONLY JSON:
 "note":"ONE short, direct pt-BR sentence (max 15 words) explaining it here, especially if it is a phrasal verb, idiom or slang",
 "mains":["the main general meanings of the term on its own, in pt-BR, most common first, max 5 words each"],
 "uses":["the main situations where this term is used in real life, in pt-BR, max 8 words each"],
-"similar":[{"term":"the similar term, in base form","meaning":"short pt-BR meaning of it here (max 6 words)","register":"pt-BR, 1-3 words: how it is used, e.g. mais usual, coloquial, gíria, neutro, mais formal"}],
+"similar":[{"term":"the similar term, in base form","meaning":"short pt-BR meaning of it here (max 6 words)","reg":"one of: gíria, informal, casual, neutro, formal"}],
 "examples":[{"en":"a new everyday sentence with the term (same meaning family) in **double asterisks**","pt":"natural pt-BR translation with the translated term in **double asterisks**","context":"pt-BR, max 5 words: the situation or use shown, e.g. no trabalho, sentido figurado"}]}
 Give 2 to 4 "mains" items (1 if the term really has a single meaning), 2 or 3 "uses" items, and 3 "examples" showing the term in different possible contexts of use (other meanings too, if it has them).`;
 }
@@ -1124,19 +1171,13 @@ function exGroupsHTML(c) {
 const simWait = new Set(), simLoading = new Set();
 let simBusy = false, simPause = 0, simT = null;
 const simAuto = () => S.showSims && aiChain().length > 0 && aiChain()[0] !== 'free' && Date.now() >= simPause;
-// Só os cinco registros abaixo; qualquer outra coisa que a IA escrever é ignorada
-const REGISTROS = ['gíria', 'informal', 'casual', 'neutro', 'formal'];
-function regNome(v) {
-  const t = String(v || '').toLowerCase().trim().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  return REGISTROS.find(r => r.normalize('NFD').replace(/[̀-ͯ]/g, '') === t) || '';
-}
-// Falta algo no card: equivalentes (pelo menos 5, com o significado de cada um)
+// Falta algo no card: os 3 equivalentes no esquema atual (significado + registro)
 // ou o primeiro grupo de exemplos
 const needsSims = c => S.showSims && !c.autoDone
-  && (cardKey(c).list.length < 5 || cardKey(c).list.some(x => !x.note) || !c.ex.some(s => s.grp));
+  && (!simsOk(c, cardKey(c).list) || !c.ex.some(s => s.grp));
 function simInner(c) {
   if (c.simHidden) return '';
-  const known = cardKey(c), list = known.list.slice(0, 6);
+  const known = cardKey(c), list = known.list.slice(0, SIMS_N);
   // Um equivalente por linha: o termo, o que ele quer dizer e em que situação
   // se usa (gíria, informal, casual, neutro, formal).
   if (list.length && !simLoading.has(c.id)) return `<div class="sim-lista">${list.map(x => `<div class="sim-item"><button class="chip" lang="en" data-act="sim-chip" data-term="${esc(x.term)}" data-via="${esc(known.term)}">${esc(x.term)}</button>${x.reg ? `<span class="sim-reg reg-${esc(x.reg)}">${esc(x.reg)}</span>` : ''}${x.note ? `<span class="sim-note">${esc(x.note)}</span>` : ''}</div>`).join('')}</div>`;
@@ -1306,8 +1347,8 @@ function keyLine(o) {
     : 'The key expression is the main phrasal verb, idiom, collocation or useful structure of the original sentence.';
 }
 function subsSpec(plan) {
-  return plan.length >= 5 ? `Substitutes: use exactly these, in this order: ${JSON.stringify(plan)}.`
-    : `Substitutes: ${plan.length ? `start with ${JSON.stringify(plan)}, then ` : ''}choose more until there are at least 5 (up to 6) substitutes for the key expression in the original sentence, simplest and most commonly spoken first, in base form.\n${SYN_RULE}`;
+  return plan.length >= SIMS_N ? `Substitutes: use exactly these, in this order: ${JSON.stringify(plan.slice(0, SIMS_N))}.`
+    : `Substitutes: ${plan.length ? `start with ${JSON.stringify(plan)}, then ` : ''}choose more until there are EXACTLY 3 substitutes for the key expression in the original sentence, simplest and most commonly spoken first, in base form.\n${SYN_RULE}`;
 }
 const GROUP_RULE = `Write ONE new short everyday sentence (max 16 words) that uses the key expression with the same meaning, in a situation different from the original.
 Then, for each substitute, write ANOTHER new short sentence (max 16 words) that uses it with the same meaning, in a situation similar to that new sentence with the key expression (same kind of context, different words). Conjugate every expression correctly for its sentence (e.g. "it went over", "I've had enough of"; never "it go over" or "I'm had enough of"); every sentence must be grammatical and natural.
@@ -1324,10 +1365,11 @@ Do not repeat or closely paraphrase: ${JSON.stringify((o.existing || []).map(pla
 Return ONLY JSON: {"key":"the key expression",${GROUP_JSON}}`;
 }
 function promptAuto(cards) {
-  const list = cards.map((c, i) => { const k = cardKey(c); return { i, sentence: plain(c.main.en), term: k.term || (k.hint || []).join(' / '), substitutes: k.list.map(x => x.term), example: !c.ex.some(s => s.grp) }; });
+  // Lista antiga (fora do esquema) não vai como sugestão: a IA refaz os 3 do zero
+  const list = cards.map((c, i) => { const k = cardKey(c); return { i, sentence: plain(c.main.en), term: k.term || (k.hint || []).join(' / '), substitutes: simsOk(c, k.list) ? k.list.map(x => x.term).slice(0, SIMS_N) : [], example: !c.ex.some(s => s.grp) }; });
   return `${STYLE}
 For each item below, find the key expression of the sentence ("term" when given; if several or none are given, choose the main one).
-Substitutes: when "substitutes" has 5 or more, use exactly those; otherwise complete it to at least 5 (up to 6) substitutes for the key expression in that sentence, simplest and most commonly spoken first, in base form.
+Substitutes: when "substitutes" has 3, use exactly those; otherwise give EXACTLY 3 faithful substitutes for the key expression in that sentence, simplest and most commonly spoken first, in base form. For each one give "note" (what it means, pt-BR) and "reg" (how it sounds: gíria, informal, casual, neutro or formal).
 ${SYN_RULE}
 Only when "example" is true: ${GROUP_RULE}
 Items: ${JSON.stringify(list)}
@@ -1345,10 +1387,12 @@ function boldIn(en, term) {
 function applyGroup(c, r, withExample = true) {
   const known = cardKey(c), key = known.term || plain(r.key || '');
   // a lista também inclui os termos usados nas frases (às vezes a IA lista menos do que usa)
-  const extra = [...(Array.isArray(r.similar) ? r.similar : []), ...(Array.isArray(r.variants) ? r.variants : [])].filter(x => x && x.term).map(x => ({ term: plain(x.term), note: plain(x.note || ''), reg: regNome(x.reg) }));
+  const novos = simLista(Array.isArray(r.similar) ? r.similar : []);
+  // Card já no esquema: mantém os 3 dele. Fora do esquema: os 3 novos da regra atual substituem a lista
+  const atual = simsOk(c, known.list);
   const list = [];
-  [...(known.list.length >= 5 ? known.list : [...known.list, ...extra])].forEach(x => { if (norm(x.term) !== norm(key) && !list.some(y => norm(y.term) === norm(x.term))) list.push(x); });
-  if (key && list.length) rememberSims(c, [key], list);
+  (atual ? known.list : novos).forEach(x => { if (list.length < SIMS_N && norm(x.term) !== norm(key) && !list.some(y => norm(y.term) === norm(x.term))) list.push(x); });
+  if (key && list.length) { rememberSims(c, [key], list); if (!atual && novos.length) c.simsV = SIMS_V; }
   const ex = r.example;
   if (!withExample || !ex || !ex.en) return null;
   const grp = uid();
@@ -1369,7 +1413,7 @@ async function genExamples(c) {
   let made = 0, err = null;
   const one = sit => {
     const known = cardKey(c);
-    return askAI(promptGroup({ term: known.term, hint: known.hint, sentence: c.main.en, plan: known.list.map(x => x.term), existing: [c.main.en, ...c.ex.map(x => x.en)], situation: sit }))
+    return askAI(promptGroup({ term: known.term, hint: known.hint, sentence: c.main.en, plan: simsOk(c, known.list) ? known.list.map(x => x.term) : [], existing: [c.main.en, ...c.ex.map(x => x.en)], situation: sit }))
       .then(r => {
         const head = applyGroup(c, Array.isArray(r) ? r[0] || {} : r);
         if (!head) return;
@@ -1484,7 +1528,7 @@ async function loadContext() {
   const card0 = !my.via && my.cardId ? cardById(my.cardId) : null;
   const known0 = card0 && card0.sims && card0.sims[norm(my.term)];
   const plan = known0 ? known0.list.map(x => x.term) : [];
-  const key = 'v5|' + my.term.toLowerCase() + '|' + plain(my.sent) + '|' + (my.via || '') + '|' + plan.join(',');
+  const key = 'v6|' + my.term.toLowerCase() + '|' + plain(my.sent) + '|' + (my.via || '') + '|' + plan.join(',');
   body.innerHTML = `<div class="loading"><span class="spin"></span>Buscando “${esc(my.term)}”…</div>`;
   try {
     let data = ctxCache.get(key);
@@ -1492,7 +1536,7 @@ async function loadContext() {
       if (hasAI()) {
         const r = await askAI(promptContext(my.term, my.sent, my.via, plan)).catch(() => null);
         if (r) {
-          const similar = (Array.isArray(r.similar) ? r.similar : []).filter(x => x && x.term && norm(x.term) !== norm(my.term)).slice(0, 6).map(x => ({ term: plain(x.term), note: plain(x.register || x.note || ''), meaning: plain(x.meaning || '') }));
+          const similar = simLista((Array.isArray(r.similar) ? r.similar : []).filter(x => x && x.term && norm(x.term) !== norm(my.term))).slice(0, SIMS_N);
           const term = plain(r.term || my.term);
           const swaps = (Array.isArray(r.examples) ? r.examples : []).filter(x => x && x.en).map(x => Object.assign(newSent(cleanAI(boldIn(x.en, term)), cleanAI(x.pt || '')), x.context ? { use: plain(x.context) } : {}));
           const base = null;
@@ -1505,8 +1549,15 @@ async function loadContext() {
     const card = data.ai && !my.via && my.cardId ? cardById(my.cardId) : null;
     if (card) {
       const known = card.sims && (card.sims[norm(my.term)] || card.sims[norm(data.term)]);
-      if (known) data.similar = [...known.list.map(k => Object.assign({}, k, data.similar.find(x => norm(x.term) === norm(k.term)) || {})), ...data.similar.filter(x => !known.list.some(k => norm(k.term) === norm(x.term)))].slice(0, 6);
-      if (data.similar.length && (known || my.isMain)) { rememberSims(card, [my.term, data.term], data.similar); save(); paintSims(card); }
+      const knownList = known ? simLista(known.list) : [];
+      // Card no esquema: os 3 dele (com os detalhes que faltarem). Fora: os 3 novos do contexto
+      if (known && simsOk(card, knownList)) data.similar = knownList.map(k => Object.assign({}, data.similar.find(x => norm(x.term) === norm(k.term)) || {}, k)).slice(0, SIMS_N);
+      if (data.similar.length && (known || my.isMain)) {
+        const novo = !(known && simsOk(card, knownList));
+        rememberSims(card, [my.term, data.term], data.similar);
+        if (novo && data.similar.every(x => x.note && x.reg)) card.simsV = SIMS_V;
+        save(); paintSims(card);
+      }
     }
     if (ctx !== my) return;
     my.data = data;
@@ -1562,7 +1613,7 @@ function renderContext() {
       ${d.defs && d.defs.length ? `<div style="margin-top:8px">${d.defs.map(x => `<div class="def"><div class="pos">${esc(x.pos)}</div>${sentHTML(x.s, { cls: 'ex' })}</div>`).join('')}</div>` : ''}
       ${!d.ai ? `<p class="hint">Dicionário básico. Configure a IA em Ajustes para explicações em português e equivalentes do dia a dia.</p>` : ''}
     </div>
-    ${d.similar && d.similar.length ? `<div class="ex-label" style="padding-top:16px">Também se diz <span>${d.similar.length}</span></div><div class="ctx-card syn-list">${d.similar.map(x => `<button class="syn-item" data-act="ctx-similar" data-term="${esc(x.term)}"><span class="syn-top"><b lang="en">${esc(x.term)}</b>${x.note ? `<span class="reg-tag">${esc(x.note)}</span>` : ''}</span>${x.meaning ? `<span class="syn-mean">${esc(x.meaning)}</span>` : ''}</button>`).join('')}</div>` : ''}
+    ${d.similar && d.similar.length ? `<div class="ex-label" style="padding-top:16px">Também se diz <span>${d.similar.length}</span></div><div class="ctx-card syn-list">${d.similar.map(x => `<button class="syn-item" data-act="ctx-similar" data-term="${esc(x.term)}"><span class="syn-top"><b lang="en">${esc(x.term)}</b>${x.reg ? `<span class="sim-reg reg-${esc(x.reg)}">${esc(x.reg)}</span>` : ''}</span>${x.note ? `<span class="syn-mean">${esc(x.note)}</span>` : ''}</button>`).join('')}</div>` : ''}
     ${d.ex.length ? `<div class="ex-label" style="padding-top:16px">${d.ai ? 'Em outras frases · outros contextos de uso' : 'Em outras frases'}</div><div class="ctx-card" style="margin-top:6px;padding-top:4px;padding-bottom:4px">`
       + (d.ai && d.base ? sentHTML(d.base, { cls: 'ex head', extra, tag: '<span class="head-tag">termo original</span>' }) + '<div class="ex-kids">' : '')
       + d.ex.map(s => sentHTML(s, { cls: 'ex', extra, tag: altTag(s) })).join('')
@@ -1586,7 +1637,7 @@ function termHTML(t) {
     <div class="term-head"><div class="grow"><div class="term-name" lang="en">${esc(t.term)}</div>${t.kind ? `<span class="badge gray">${esc(t.kind)}</span>` : ''}</div>
       <button class="ib" data-act="speak-term" aria-label="Ouvir">${I.vol}</button><button class="ib" data-act="term-menu" aria-label="Opções">${I.more}</button></div>
     ${meaningsHTML(t, !!t.ctx, 'term-mean', 'term-expl')}
-    ${t.similar && t.similar.length ? `<div class="ctx-other"><b>Também se diz:</b> ${t.similar.map(x => `<b lang="en" style="color:var(--accent)">${esc(x.term)}</b>${x.note ? ` (${esc(x.note)})` : ''}`).join(', ')}</div>` : ''}
+    ${t.similar && t.similar.length ? `<div class="ctx-other"><b>Também se diz:</b> ${simLista(t.similar).slice(0, SIMS_N).map(x => `<b lang="en" style="color:var(--accent)">${esc(x.term)}</b>${x.reg || x.note ? ` (${esc([x.reg, x.note].filter(Boolean).join(' · '))})` : ''}`).join(', ')}</div>` : ''}
     ${t.other ? `<div class="ctx-other"><b>Outros sentidos:</b> ${esc(t.other)}</div>` : ''}
     ${t.ctx ? `<div class="ctx-sent small">${highlightTerm(t.ctx, t.via || t.term)}</div>` : ''}
     ${t.ex.length ? `<div class="ex-wrap" style="margin-top:6px">${t.ex.map(s => sentHTML(s, { cls: 'ex', extra: DEL, tag: altTag(s) })).join('')}</div>` : ''}
