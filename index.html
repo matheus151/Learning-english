@@ -181,6 +181,11 @@ main{max-width:720px;margin:0 auto;padding:8px 16px calc(96px + var(--bot))}
 .sent.ex .en{flex:1;font-size:calc(var(--fs) * var(--fs-ex, 1));line-height:1.4;padding-top:4px}
 .sent.ex .tools{display:flex;margin-right:-6px}
 .sent.ex .tools .ib{width:30px;height:30px}
+/* Aba de cards: o ícone de traduzir fica colado no fim da frase do exemplo */
+.sent.ex .en-fim{flex:1;min-width:0;font-size:calc(var(--fs) * var(--fs-ex, 1));line-height:1.4;padding-top:4px}
+.sent.ex .en-fim .en{display:inline;padding:0;font-size:inherit}
+.sent.ex .ib.tr-fim{display:inline-grid;width:28px;height:28px;vertical-align:-0.42em;margin-left:2px}
+.sent.ex .ib.tr-fim svg{width:16px;height:16px}
 .sent.ex .tr{margin-top:4px;margin-right:0}
 .sent.ex.new{animation:newex 1.6s ease-out}
 @keyframes newex{0%{background:var(--accent-soft)}100%{background:transparent}}
@@ -1131,9 +1136,14 @@ addEventListener('message', e => {
 /* ---------- Cards view ---------- */
 function sentHTML(s, o = {}) {
   const open = S.showTr || openTr.has(s.id);
+  const trBtn = cls => `<button class="ib${cls}${open ? ' on' : ''}" data-act="tr" aria-label="Traduzir">${I.tr}</button>`;
+  // trFim (exemplos da aba de cards): o traduzir vai logo depois da última palavra
+  const frase = o.trFim
+    ? `<div class="en-fim"><div class="en" lang="en">${textHTML(s.en)}</div>${trBtn(' tr-fim')}</div>`
+    : `<div class="en" lang="en">${textHTML(s.en)}</div>`;
   return `<div class="sent ${o.cls || 'ex'}" data-sid="${s.id}">
-    ${o.tag || ''}<div class="sent-row"><div class="en" lang="en">${textHTML(s.en)}</div>
-      <div class="tools"><button class="ib" data-act="speak" aria-label="Ouvir">${I.vol}</button><button class="ib ${open ? 'on' : ''}" data-act="tr" aria-label="Traduzir">${I.tr}</button>${o.extra || ''}</div></div>
+    ${o.tag || ''}<div class="sent-row">${frase}
+      <div class="tools"><button class="ib" data-act="speak" aria-label="Ouvir">${I.vol}</button>${o.trFim ? '' : trBtn('')}${o.extra || ''}</div></div>
     <div class="tr" ${open ? '' : 'hidden'}>${open ? trInner(s) : ''}</div></div>`;
 }
 function mainHTML(s, toggle = '', simBox = '', simPill = '') {
@@ -1151,7 +1161,7 @@ const exOrdered = c => [...c.ex.filter(s => !isGen(s)), ...c.ex.filter(isGen)];
 const altTag = s => s.use && !s.alt ? `<span class="use-tag">${esc(s.use)}</span>` : s.alt ? `<span class="alt-tag" title="Expressão alternativa">≈ ${esc(s.alt)}</span>` : '';
 function exGroupsHTML(c) {
   const sec = c.ex.filter(s => !isGen(s)), gen = c.ex.filter(isGen), seen = new Set(), parts = [];
-  const row = s => sentHTML(s, { cls: 'ex' + (s.fresh ? ' new' : ''), extra: DEL, tag: altTag(s) });
+  const row = s => sentHTML(s, { cls: 'ex' + (s.fresh ? ' new' : ''), extra: DEL, tag: altTag(s), trFim: true });
   gen.forEach(s => {
     if (!s.grp) { parts.push(row(s)); return; }
     if (seen.has(s.grp)) return;
@@ -1160,8 +1170,8 @@ function exGroupsHTML(c) {
     // A setinha dos equivalentes fica centralizada EMBAIXO do exemplo criado,
     // separando a frase principal do grupo das variações dela.
     const toggle = kids.length ? `<div class="grp-linha"><button class="grp-toggle" data-act="grp-toggle" data-sid="${head.id}" aria-expanded="${!head.fold}" aria-label="Mostrar ou ocultar equivalentes"><span class="ex-count">${kids.length}</span>${I.chev}</button></div>` : '';
-    parts.push(`<div class="ex-group${head.fold ? ' folded' : ''}">${sentHTML(head, { cls: 'ex head' + (head.fresh ? ' new' : ''), extra: DEL })}${toggle}`
-      + (kids.length ? `<div class="ex-kids">${kids.map(k => sentHTML(k, { cls: 'ex kid', extra: DEL })).join('')}</div>` : '') + '</div>');
+    parts.push(`<div class="ex-group${head.fold ? ' folded' : ''}">${sentHTML(head, { cls: 'ex head' + (head.fresh ? ' new' : ''), extra: DEL, trFim: true })}${toggle}`
+      + (kids.length ? `<div class="ex-kids">${kids.map(k => sentHTML(k, { cls: 'ex kid', extra: DEL, trFim: true })).join('')}</div>` : '') + '</div>');
   });
   const n = seen.size + gen.filter(s => !s.grp).length;
   return (sec.length ? `<div class="ex-wrap sec"><div class="ex-label">Exemplos <span>${sec.length}</span></div>${sec.map(row).join('')}</div>` : '')
@@ -2057,7 +2067,7 @@ function endSwipe(e) {
   if (f.s.tr) { f.s.tr = f.s.tr.replace(/\*\*/g, ''); delete f.s.trFor; paintTr(f.s); if (S.showTr || openTr.has(f.s.id)) ensureTr(f.s); }
   if (f.isMain && f.card) { delete f.card.simKey; delete f.card.simTried; delete f.card.autoDone; paintSims(f.card); observeSims($(`.card[data-card="${f.card.id}"]`)); }
   if (!f.tmp) save();
-  $$(`.sent[data-sid="${f.s.id}"] > .en,.sent[data-sid="${f.s.id}"] .sent-row > .en`).forEach(en => { en.innerHTML = wordsHTML(f.s.en); en.dataset.w = '1'; });
+  $$(`.sent[data-sid="${f.s.id}"] > .en,.sent[data-sid="${f.s.id}"] .sent-row > .en,.sent[data-sid="${f.s.id}"] .en-fim > .en`).forEach(en => { en.innerHTML = wordsHTML(f.s.en); en.dataset.w = '1'; });
   if (!S.tipDone) { S.tipDone = true; saveS(); }
 }
 document.addEventListener('pointerup', endSwipe);
